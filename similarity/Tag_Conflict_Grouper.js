@@ -4,7 +4,8 @@ Reads the duplicates CSV, keeps pairs whose ARTIST, ALBUM or TITLE truly conflic
 groups them, marks them, and writes C:\2PIC\move_groups.bat to move each group
 into C:\2PIC\Group N\. Run the .bat after checking C:\2PIC\groups_report.csv.
 
-Ignored as "not a conflict": case, punctuation, spacing, and anything in (...) or [...]
+Ignored as "not a conflict": case, punctuation, spacing, accents, "&" vs "and", a leading "The",
+"feat. ...", anything in (...) or [...], and a truncated album tag (20+ chars) vs its full form.
   e.g. F.E.A.R. vs F.e.a.r.   Born in the U.S.A. vs Born in the U.s.a. (The Freedom Mix)
 */
 
@@ -14,10 +15,16 @@ var DEST_ROOT = "C:\\2PIC";
 function norm(v) {
     if (v === null || v === undefined) return "";
     if (Object.prototype.toString.call(v) === "[object Array]") v = v.join(" ");
-    return String(v).toLowerCase()
-        .replace(/\([^)]*\)|\[[^\]]*\]/g, "")
-        .replace(/[^a-z0-9]/g, "");
+    var s = String(v).toLowerCase();
+    if (typeof s.normalize === "function") s = s.normalize("NFD").replace(/[\u0300-\u036F]/g, "");
+    return s.replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+        .replace(/\s+(feat\.?|ft\.?|featuring)\s.*$/, "")
+        .replace(/&|\+/g, " and ")
+        .replace(/^\s*the\s+/, "")
+        .replace(/[\s\x00-\x2F\x3A-\x40\x5B-\x60\x7B-\x7F\u2018\u2019\u201C\u201D\u2013\u2014\u2026\u00B4]/g, "");
 }
+function csvQ(v) { return '"' + String(v === null || v === undefined ? "" : v).replace(/"/g, '""') + '"'; }
+function batQ(p) { return '"' + String(p).replace(/%/g, "%%") + '"'; }
 function tag(item, f) {
     var a = item.audio || {}, t = item.tags || {};
     return (a[f] !== undefined && a[f] !== null && a[f] !== "") ? a[f] : t[f];
@@ -68,15 +75,12 @@ function union(a, b) {
     var ra = find(a), rb = find(b);
     if (ra !== rb) parent[rb] = ra;
 }
-function normField(item, f) {
-    var s = tag(item, f);
-    if (f === "artist" && s) s = String(s).replace(/\s+(feat\.?|ft\.?|featuring)\s.*$/i, "");
-    return norm(s);
-}
-// Album: a truncated tag ("...Volume Eleven_ 30 Early") matches the full one ("...Volume Eleven: 30 Early Original Tracks")
+function normField(item, f) { return norm(tag(item, f)); }
+// Album: a truncated tag ("...Volume Eleven_ 30 Early") matches the full one ("...Volume Eleven: 30 Early Original Tracks").
+// 20-char minimum so short names like "Live" vs "Live in Texas" still count as different albums.
 function same(x, y, f) {
     if (x === y) return true;
-    if (f !== "album" || !x || !y) return false;
+    if (f !== "album" || Math.min(x.length, y.length) < 20) return false;
     return x.indexOf(y) === 0 || y.indexOf(x) === 0;
 }
 var order = [], seen = {}, strong = {}, missing = 0, conflicts = 0;
@@ -119,7 +123,7 @@ for (var g = 1; g < next; g++) {
     if (isStrong) nStrong++; else nAlbum++;
     var gn = ++counters[type];
     var dir = DEST_ROOT + "\\" + type + "\\Group " + gn;
-    bat.write('if not exist "' + dir + '" mkdir "' + dir + '"\r\n');
+    bat.write('if not exist ' + batQ(dir) + ' mkdir ' + batQ(dir) + '\r\n');
     var used = {};
     for (var i = 0; i < groups[g].length; i++) {
         var it = items[groups[g][i]], src = winPath(it.path), name = baseName(src);
@@ -129,9 +133,8 @@ for (var g = 1; g < next; g++) {
         used[name.toLowerCase()] = 1;
         var dst = dir + "\\" + name;
         results.audio.mark(it, true);
-        rep.write(type + ';' + gn + ';"' + src + '";"' + dst + '";"' + (tag(it, "artist") || "") + '";"' +
-                  (tag(it, "album") || "") + '";"' + (tag(it, "title") || "") + '"\r\n');
-        bat.write('if exist "' + dst + '" (echo SKIP exists: "' + dst + '") else move "' + src + '" "' + dst + '"\r\n');
+        rep.write([type, gn, csvQ(src), csvQ(dst), csvQ(tag(it, "artist")), csvQ(tag(it, "album")), csvQ(tag(it, "title"))].join(";") + "\r\n");
+        bat.write('if exist ' + batQ(dst) + ' (echo SKIP exists: ' + batQ(dst) + ') else move ' + batQ(src) + ' ' + batQ(dst) + '\r\n');
     }
 }
 bat.write("echo Done.\r\npause\r\n");
