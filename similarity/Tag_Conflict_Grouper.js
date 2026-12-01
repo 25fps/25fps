@@ -68,7 +68,12 @@ function union(a, b) {
     var ra = find(a), rb = find(b);
     if (ra !== rb) parent[rb] = ra;
 }
-var order = [], seen = {}, missing = 0, conflicts = 0;
+function normField(item, f) {
+    var s = tag(item, f);
+    if (f === "artist" && s) s = String(s).replace(/\s+(feat\.?|ft\.?|featuring)\s.*$/i, "");
+    return norm(s);
+}
+var order = [], seen = {}, strong = {}, missing = 0, conflicts = 0;
 var FIELDS = ["artist", "album", "title"];
 for (var i = 0; i < pairs.length; i++) {
     var k1 = key(pairs[i][0]), k2 = key(pairs[i][1]);
@@ -77,10 +82,11 @@ for (var i = 0; i < pairs.length; i++) {
     if (k1 === k2) continue;
     var bad = [];
     for (var j = 0; j < FIELDS.length; j++)
-        if (norm(tag(a, FIELDS[j])) !== norm(tag(b, FIELDS[j]))) bad.push(FIELDS[j]);
+        if (normField(a, FIELDS[j]) !== normField(b, FIELDS[j])) bad.push(FIELDS[j]);
     if (!bad.length) continue;
     conflicts++;
     union(k1, k2);
+    if (bad[0] !== "album" || bad.length > 1) { strong[k1] = 1; strong[k2] = 1; }
     if (!seen[k1]) { seen[k1] = 1; order.push(k1); }
     if (!seen[k2]) { seen[k2] = 1; order.push(k2); }
 }
@@ -94,17 +100,30 @@ for (var i = 0; i < order.length; i++) {
 }
 
 var rep = openFile(DEST_ROOT + "\\groups_report.csv", "w");
-rep.write("Group;Source;Destination;Artist;Album;Title\r\n");
+rep.write("Type;Group;Source;Destination;Artist;Album;Title\r\n");
 var bat = openFile(DEST_ROOT + "\\move_groups.bat", "w");
 bat.write("@echo off\r\nchcp 65001 >nul\r\n");
 
+// Artist/Title conflicts and album-only conflicts go to separate folders, numbered separately
+var counters = { "Artist or Title": 0, "Album only": 0 }, nStrong = 0, nAlbum = 0;
 for (var g = 1; g < next; g++) {
-    var dir = DEST_ROOT + "\\Group " + g;
+    var isStrong = false;
+    for (var i = 0; i < groups[g].length; i++) if (strong[groups[g][i]]) isStrong = true;
+    var type = isStrong ? "Artist or Title" : "Album only";
+    if (isStrong) nStrong++; else nAlbum++;
+    var gn = ++counters[type];
+    var dir = DEST_ROOT + "\\" + type + "\\Group " + gn;
     bat.write('if not exist "' + dir + '" mkdir "' + dir + '"\r\n');
+    var used = {};
     for (var i = 0; i < groups[g].length; i++) {
-        var it = items[groups[g][i]], src = winPath(it.path), dst = dir + "\\" + baseName(src);
+        var it = items[groups[g][i]], src = winPath(it.path), name = baseName(src);
+        var dot = name.lastIndexOf("."), stem = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+        var n = 1;
+        while (used[name.toLowerCase()]) name = stem + " (dup" + (++n) + ")" + ext;
+        used[name.toLowerCase()] = 1;
+        var dst = dir + "\\" + name;
         results.audio.mark(it, true);
-        rep.write(g + ';"' + src + '";"' + dst + '";"' + (tag(it, "artist") || "") + '";"' +
+        rep.write(type + ';' + gn + ';"' + src + '";"' + dst + '";"' + (tag(it, "artist") || "") + '";"' +
                   (tag(it, "album") || "") + '";"' + (tag(it, "title") || "") + '"\r\n');
         bat.write('if exist "' + dst + '" (echo SKIP exists: "' + dst + '") else move "' + src + '" "' + dst + '"\r\n');
     }
@@ -114,5 +133,6 @@ bat.close();
 rep.close();
 
 log("Pairs checked=" + pairs.length + ", not in results=" + missing +
-    ", conflicting pairs=" + conflicts + ", groups=" + (next - 1) + ", files=" + order.length);
+    ", conflicting pairs=" + conflicts + ", groups=" + (next - 1) + " (artist/title=" + nStrong +
+    ", album only=" + nAlbum + "), files=" + order.length);
 log("Review " + DEST_ROOT + "\\groups_report.csv then run " + DEST_ROOT + "\\move_groups.bat");
