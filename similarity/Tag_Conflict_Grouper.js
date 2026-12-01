@@ -1,15 +1,15 @@
 /*
 Similarity - Tag Conflict Grouper
 Reads the duplicates CSV, keeps pairs whose ARTIST, ALBUM or TITLE truly conflict,
-groups them, marks them, and writes K:\2PIC\move_groups.bat to move each group
-into K:\2PIC\Group N\. Run the .bat after checking K:\2PIC\groups_report.csv.
+groups them, marks them, and writes C:\2PIC\move_groups.bat to move each group
+into C:\2PIC\Group N\. Run the .bat after checking C:\2PIC\groups_report.csv.
 
 Ignored as "not a conflict": case, punctuation, spacing, and anything in (...) or [...]
   e.g. F.E.A.R. vs F.e.a.r.   Born in the U.S.A. vs Born in the U.s.a. (The Freedom Mix)
 */
 
-var CSV_PATH  = "K:\\2PIC\\dupes.csv";   // copy your exported CSV here
-var DEST_ROOT = "K:\\2PIC";
+var CSV_PATH  = "C:\\2PIC\\dupes.csv";   // copy your exported CSV here
+var DEST_ROOT = "C:\\2PIC";
 
 function norm(v) {
     if (v === null || v === undefined) return "";
