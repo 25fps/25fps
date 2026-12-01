@@ -43,15 +43,9 @@ function parseCsvLine(line) {
 }
 try {
     var f = openFile(CSV_PATH, "r");
-    var text = (typeof f.readAll === "function") ? f.readAll() : null;
-    if (text !== null) {
-        var lines = String(text).split(/\r?\n/);
-        for (var i = 0; i < lines.length; i++) parseCsvLine(lines[i]);
-    } else {
-        var ln;
-        while ((ln = f.readLine()) !== null && ln !== undefined && !(f.eof && f.eof() && ln === "")) parseCsvLine(ln);
-    }
+    var lines = String(f.read()).split(/\r?\n/);   // FileIO.read() with no size reads the whole file
     f.close();
+    for (var i = 0; i < lines.length; i++) parseCsvLine(lines[i]);
     log("CSV pairs read: " + csvPairs.length);
 } catch (e) {
     log("CSV not read (" + e + ") - falling back to current Similarity results order.");
