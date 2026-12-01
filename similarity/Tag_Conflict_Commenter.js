@@ -8,10 +8,10 @@ Nothing is moved: select the marked files and use Similarity's own Move.
 Ignored as "not a conflict": case, punctuation, spacing, accents, "&" vs "and", a leading "The",
 "Vol." vs "Volume", "feat. ...", anything in (...) or [...], and a truncated album tag (20+ chars).
 
-TEST FIRST: TEST_GROUPS = 1 tags only the first group. Check that file's comment, then set 0 for all.
+Run Remove_Missing_From_Results.js first if files were moved outside Similarity since the last scan.
 */
 
-var TEST_GROUPS = 1;                         // 0 = all groups
+var TEST_GROUPS = 0;                         // 0 = all groups; N = only the first N groups
 var REPORT = "C:\\2PIC\\groups_report.csv";  // folder must exist; set "" for no report
 
 function norm(v) {
