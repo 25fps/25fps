@@ -73,6 +73,12 @@ function normField(item, f) {
     if (f === "artist" && s) s = String(s).replace(/\s+(feat\.?|ft\.?|featuring)\s.*$/i, "");
     return norm(s);
 }
+// Album: a truncated tag ("...Volume Eleven_ 30 Early") matches the full one ("...Volume Eleven: 30 Early Original Tracks")
+function same(x, y, f) {
+    if (x === y) return true;
+    if (f !== "album" || !x || !y) return false;
+    return x.indexOf(y) === 0 || y.indexOf(x) === 0;
+}
 var order = [], seen = {}, strong = {}, missing = 0, conflicts = 0;
 var FIELDS = ["artist", "album", "title"];
 for (var i = 0; i < pairs.length; i++) {
@@ -82,7 +88,7 @@ for (var i = 0; i < pairs.length; i++) {
     if (k1 === k2) continue;
     var bad = [];
     for (var j = 0; j < FIELDS.length; j++)
-        if (normField(a, FIELDS[j]) !== normField(b, FIELDS[j])) bad.push(FIELDS[j]);
+        if (!same(normField(a, FIELDS[j]), normField(b, FIELDS[j]), FIELDS[j])) bad.push(FIELDS[j]);
     if (!bad.length) continue;
     conflicts++;
     union(k1, k2);
