@@ -1,0 +1,118 @@
+/*
+Similarity - Tag Conflict Grouper
+Reads the duplicates CSV, keeps pairs whose ARTIST, ALBUM or TITLE truly conflict,
+groups them, marks them, and writes K:\2PIC\move_groups.bat to move each group
+into K:\2PIC\Group N\. Run the .bat after checking K:\2PIC\groups_report.csv.
+
+Ignored as "not a conflict": case, punctuation, spacing, and anything in (...) or [...]
+  e.g. F.E.A.R. vs F.e.a.r.   Born in the U.S.A. vs Born in the U.s.a. (The Freedom Mix)
+*/
+
+var CSV_PATH  = "K:\\2PIC\\dupes.csv";   // copy your exported CSV here
+var DEST_ROOT = "K:\\2PIC";
+
+function norm(v) {
+    if (v === null || v === undefined) return "";
+    if (Object.prototype.toString.call(v) === "[object Array]") v = v.join(" ");
+    return String(v).toLowerCase()
+        .replace(/\([^)]*\)|\[[^\]]*\]/g, "")
+        .replace(/[^a-z0-9]/g, "");
+}
+function tag(item, f) {
+    var a = item.audio || {}, t = item.tags || {};
+    return (a[f] !== undefined && a[f] !== null && a[f] !== "") ? a[f] : t[f];
+}
+function key(p) { return String(p).replace(/\//g, "\\").toLowerCase(); }
+function winPath(p) { return String(p).replace(/\//g, "\\"); }
+function baseName(p) { var s = winPath(p); return s.substring(s.lastIndexOf("\\") + 1); }
+
+// 1. Read CSV pairs (order defines group numbers)
+var csvPairs = [];
+function parseCsvLine(line) {
+    var m = line.match(/^"([^"]+)";"([^"]+)"/);
+    if (m) csvPairs.push([m[1], m[2]]);
+}
+try {
+    var f = openFile(CSV_PATH, "r");
+    var text = (typeof f.readAll === "function") ? f.readAll() : null;
+    if (text !== null) {
+        var lines = String(text).split(/\r?\n/);
+        for (var i = 0; i < lines.length; i++) parseCsvLine(lines[i]);
+    } else {
+        var ln;
+        while ((ln = f.readLine()) !== null && ln !== undefined && !(f.eof && f.eof() && ln === "")) parseCsvLine(ln);
+    }
+    f.close();
+    log("CSV pairs read: " + csvPairs.length);
+} catch (e) {
+    log("CSV not read (" + e + ") - falling back to current Similarity results order.");
+}
+
+// 2. Index Similarity items by path (tags come from here; CSV has none)
+var dups = results.audio.dups, items = {}, pairsFromResults = [];
+for (var d = 0; d < dups.length; d++) {
+    var p1 = dups[d].item1, p2 = dups[d].item2;
+    if (!p1 || !p2) continue;
+    items[key(p1.path)] = p1;
+    items[key(p2.path)] = p2;
+    pairsFromResults.push([p1.path, p2.path]);
+}
+var pairs = csvPairs.length ? csvPairs : pairsFromResults;
+
+// 3. Find conflicting pairs and union them into groups
+var parent = {};
+function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+function union(a, b) {
+    if (parent[a] === undefined) parent[a] = a;
+    if (parent[b] === undefined) parent[b] = b;
+    var ra = find(a), rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+}
+var order = [], seen = {}, missing = 0, conflicts = 0;
+var FIELDS = ["artist", "album", "title"];
+for (var i = 0; i < pairs.length; i++) {
+    var k1 = key(pairs[i][0]), k2 = key(pairs[i][1]);
+    var a = items[k1], b = items[k2];
+    if (!a || !b) { missing++; continue; }
+    if (k1 === k2) continue;
+    var bad = [];
+    for (var j = 0; j < FIELDS.length; j++)
+        if (norm(tag(a, FIELDS[j])) !== norm(tag(b, FIELDS[j]))) bad.push(FIELDS[j]);
+    if (!bad.length) continue;
+    conflicts++;
+    union(k1, k2);
+    if (!seen[k1]) { seen[k1] = 1; order.push(k1); }
+    if (!seen[k2]) { seen[k2] = 1; order.push(k2); }
+}
+
+// 4. Number groups by first appearance, mark files, write report + .bat
+var groupNo = {}, next = 1, groups = [];
+for (var i = 0; i < order.length; i++) {
+    var r = find(order[i]);
+    if (!groupNo[r]) { groupNo[r] = next++; groups[groupNo[r]] = []; }
+    groups[groupNo[r]].push(order[i]);
+}
+
+var rep = openFile(DEST_ROOT + "\\groups_report.csv", "w");
+rep.write("Group;Source;Destination;Artist;Album;Title\r\n");
+var bat = openFile(DEST_ROOT + "\\move_groups.bat", "w");
+bat.write("@echo off\r\nchcp 65001 >nul\r\n");
+
+for (var g = 1; g < next; g++) {
+    var dir = DEST_ROOT + "\\Group " + g;
+    bat.write('if not exist "' + dir + '" mkdir "' + dir + '"\r\n');
+    for (var i = 0; i < groups[g].length; i++) {
+        var it = items[groups[g][i]], src = winPath(it.path), dst = dir + "\\" + baseName(src);
+        results.audio.mark(it, true);
+        rep.write(g + ';"' + src + '";"' + dst + '";"' + (tag(it, "artist") || "") + '";"' +
+                  (tag(it, "album") || "") + '";"' + (tag(it, "title") || "") + '"\r\n');
+        bat.write('if exist "' + dst + '" (echo SKIP exists: "' + dst + '") else move "' + src + '" "' + dst + '"\r\n');
+    }
+}
+bat.write("echo Done.\r\npause\r\n");
+bat.close();
+rep.close();
+
+log("Pairs checked=" + pairs.length + ", not in results=" + missing +
+    ", conflicting pairs=" + conflicts + ", groups=" + (next - 1) + ", files=" + order.length);
+log("Review " + DEST_ROOT + "\\groups_report.csv then run " + DEST_ROOT + "\\move_groups.bat");
