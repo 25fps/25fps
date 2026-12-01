@@ -20,8 +20,10 @@ function norm(v) {
     return s.replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
         .replace(/\s+(feat\.?|ft\.?|featuring)\s.*$/, "")
         .replace(/&|\+/g, " and ")
+        .replace(/\bvol\b\.?/g, "volume")
         .replace(/^\s*the\s+/, "")
-        .replace(/[\s\x00-\x2F\x3A-\x40\x5B-\x60\x7B-\x7F\u2018\u2019\u201C\u201D\u2013\u2014\u2026\u00B4]/g, "");
+        // all ASCII punctuation + Unicode punctuation/symbol blocks (lookalike colons, quotes, dashes, invisible spaces)
+        .replace(/[\s\x00-\x2F\x3A-\x40\x5B-\x60\x7B-\x7F\u00A0-\u00BF\u00D7\u00F7\u02B0-\u02FF\u2000-\u2BFF\u3000-\u303F\uFE00-\uFE6F\uFEFF\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]/g, "");
 }
 function csvQ(v) { return '"' + String(v === null || v === undefined ? "" : v).replace(/"/g, '""') + '"'; }
 function batQ(p) { return '"' + String(p).replace(/%/g, "%%") + '"'; }
