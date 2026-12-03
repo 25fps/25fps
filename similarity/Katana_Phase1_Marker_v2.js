@@ -1,7 +1,9 @@
 /*
  * Katana Phase 1 marker v2.
  * Marks the lower-quality file of each Audio Results pair that passes every
- * gate. Never writes, deletes, moves or retags a media file.
+ * gate, for purging. Never writes, deletes, moves or retags a media file itself.
+ * LIVE mode refuses to run if anything is already marked or the report cannot
+ * be written, and afterwards checks that no kept file is marked.
  * Run with DRY_RUN = true first. The log shows how many pairs each check held,
  * with examples. REPORT lists every unique pair with its verdict and which file
  * is (or would be) marked; filter it in Excel. Set DRY_RUN = false to mark.
@@ -12,7 +14,7 @@
     var MIN_DURATION_RATIO = 0.99;
     var SAME_FORMAT_ONLY = true;
     var SAMPLES_PER_REASON = 5;
-    var REPORT = "C:\\2PIC\\katana_v2_report.csv";  // folder must exist; "" for no report
+    var REPORT = "C:\\Users\\Public\\katana_v2_report.csv";  // folder must exist; required in LIVE mode
     var LOSSLESS = { "flac": true, "wav": true, "alac": true, "ape": true, "wv": true,
         "wavpack": true, "aiff": true, "aif": true, "tta": true };
 
@@ -173,6 +175,26 @@
     }
 
     var pairs = results.audio.dups;
+    var preMarked = 0;
+    var preSeen = {};
+    for (var m = 0; m < pairs.length; m++) {
+        var pm = pairs[m];
+        if (!pm || !pm.item1 || !pm.item2) continue;
+        var both = [pm.item1, pm.item2];
+        for (var n = 0; n < 2; n++) {
+            var k = normalized(both[n].path);
+            if (preSeen[k]) continue;
+            preSeen[k] = true;
+            if (results.audio.ismarked(both[n])) preMarked++;
+        }
+    }
+    if (preMarked > 0) {
+        log("WARNING: " + preMarked + " files are already marked (e.g. by The Net) and would be purged too.");
+        if (!DRY_RUN) {
+            log("Katana v2 stopped: clear all marks first: results.audio.unmark() with no argument removes them all.");
+            return;
+        }
+    }
     var reasons = {};
     var samples = {};
     var formats = {};
@@ -186,6 +208,11 @@
             rep.write("Verdict;Action;Precise;Marked;Kept;Path1;Bitrate1;Duration1;Path2;Bitrate2;Duration2\r\n");
         } catch (e) { rep = null; log("Report not written: " + e); }
     }
+    if (!DRY_RUN && !rep) {
+        log("Katana v2 stopped: LIVE mode needs the report as the record of what was purged. Fix REPORT.");
+        return;
+    }
+    var keepers = {};
 
     function row(verdict, action, pair, lose, keep) {
         if (!rep) return;
@@ -228,6 +255,7 @@
 
         var loserKey = normalized(lowerQuality.path);
         var keeper = lowerQuality === pair.item1 ? pair.item2 : pair.item1;
+        keepers[normalized(keeper.path)] = keeper;
         if (seenLosers[loserKey]) { alreadyLoser++; row("eligible", "already_marked", pair, lowerQuality, keeper); continue; }
         seenLosers[loserKey] = true;
 
@@ -250,6 +278,16 @@
         log(r + ": " + reasons[r]);
         for (var s = 0; s < samples[r].length; s++) log("    e.g. " + samples[r][s]);
     }
+    var keptButMarked = 0;
+    for (var kp in keepers) {
+        if (!keepers.hasOwnProperty(kp) || seenLosers[kp]) continue;
+        if (results.audio.ismarked(keepers[kp])) {
+            keptButMarked++;
+            log("SAFETY: kept file is marked: " + keepers[kp].path);
+        }
+    }
+    if (keptButMarked) log("SAFETY FAILURE: " + keptButMarked + " kept files are marked. Do NOT purge; unmark them first.");
+    else log("Safety check passed: no kept file is marked.");
     if (rep) { rep.close(); log("Report: " + REPORT); }
     var formatList = [];
     for (var f in formats) if (formats.hasOwnProperty(f)) formatList.push(f === "" ? "(blank)" : f);
