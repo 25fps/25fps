@@ -1,12 +1,13 @@
 /*
  * Katana marker v3 - true duplicates in a flat folder of loose files.
- * Groups files that Similarity pairs as the same audio AND whose artist, title,
+ * Groups files that Similarity pairs as the same audio AND whose artist, title, album,
  * track number, edition words and length all match; keeps the best file of each
  * group and marks the rest. Only marks: never moves, deletes or retags a file.
  *
  * Same song = artist + title tags match after ignoring case, accents, punctuation,
  * spacing, "&"/"and" and a leading "The". Files without both tags are compared by
- * filename instead, ignoring copy suffixes " (1)" and " - Copy".
+ * filename instead, ignoring copy suffixes " (1)" and " - Copy". The album tag must
+ * also be present on both files and match (same normalising), or the pair is held.
  * Best file = lossless over lossy, then higher bitrate, then more tags filled,
  * then a name without a copy suffix, then the shorter, then alphabetical path.
  * A file is marked only if it pairs directly with the kept file, so every song
@@ -92,6 +93,9 @@
         if (ia.by !== ib.by) { ia = { id: nameOf(a) }; ib = { id: nameOf(b) }; }
         if (!ia.id || !ib.id) return "no_name_to_compare";
         if (ia.id !== ib.id) return ia.by === "tags" ? "artist_or_title_differs" : "filename_differs";
+        var al1 = norm(field(a, "album")), al2 = norm(field(b, "album"));
+        if (!al1 || !al2) return "album_unknown";
+        if (al1 !== al2) return "album_differs";
         if (!nameMatchesTitle(a) || !nameMatchesTitle(b)) return "filename_not_its_title";
         var t1 = trackOf(a), t2 = trackOf(b);
         if ((t1 !== null || t2 !== null) && t1 !== t2) return "track_number_differs";
