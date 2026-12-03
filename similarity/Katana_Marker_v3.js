@@ -17,10 +17,10 @@
  * LIVE: the Audio Results tab is rebuilt to show only kept file <-> marked copy
  * pairs (SHOW_ONLY_MARKED_PAIRS), so each mark shows which file it duplicates.
  * Held pairs leave the grid; a rescan brings them back.
- * Run with DRY_RUN = true first; set false to mark.
+ * DRY_RUN = false marks; set true to only report what it would mark.
  */
 (function () {
-    var DRY_RUN = true;
+    var DRY_RUN = false;
     var MIN_PRECISE = 0.98;
     var MIN_DURATION_RATIO = 0.99;
     var SAMPLES_PER_REASON = 5;
