@@ -12,6 +12,11 @@
  * A file is marked only if it pairs directly with the kept file, so every song
  * always keeps one copy.
  *
+ * A file whose name does not contain its own title tag is held (misnamed or mistagged).
+ *
+ * LIVE: the Audio Results tab is rebuilt to show only kept file <-> marked copy
+ * pairs (SHOW_ONLY_MARKED_PAIRS), so each mark shows which file it duplicates.
+ * Held pairs leave the grid; a rescan brings them back.
  * Run with DRY_RUN = true first; set false to mark.
  */
 (function () {
@@ -19,6 +24,7 @@
     var MIN_PRECISE = 0.98;
     var MIN_DURATION_RATIO = 0.99;
     var SAMPLES_PER_REASON = 5;
+    var SHOW_ONLY_MARKED_PAIRS = true;
     var LOSSLESS = { flac: 1, wav: 1, alac: 1, ape: 1, wv: 1, wavpack: 1, aiff: 1, aif: 1, tta: 1 };
     var EDITION = /\b(live|remix(?:ed)?|mix|edit|version|demo|acoustic|instrumental|karaoke|extended|radio|remaster(?:ed)?|mono|stereo|unplugged|session|take|alt(?:ernate)?|explicit|clean|cover|reprise|dub|vip|bootleg|rehearsal)\b/g;
     var COPY_SUFFIX = /(\s*\(\d+\)|\s+-\s+copy(\s*\(\d+\))?)+$/;
@@ -66,6 +72,14 @@
         for (var i = 0; i < words.length; i++) if (!seen[words[i]]) { seen[words[i]] = 1; out.push(words[i]); }
         return out.sort().join("|");
     }
+    function nameMatchesTitle(item) {
+        var title = norm(field(item, "title"));
+        return !title || nameOf(item).indexOf(title) >= 0;
+    }
+    function score(v) {
+        if (typeof v !== "number" || isNaN(v)) return -1;
+        return v > 1 ? v / 100 : v;
+    }
     function num(item, f) { var n = Number(field(item, f)); return n > 0 ? n : 0; }
 
     function check(pair) {
@@ -78,6 +92,7 @@
         if (ia.by !== ib.by) { ia = { id: nameOf(a) }; ib = { id: nameOf(b) }; }
         if (!ia.id || !ib.id) return "no_name_to_compare";
         if (ia.id !== ib.id) return ia.by === "tags" ? "artist_or_title_differs" : "filename_differs";
+        if (!nameMatchesTitle(a) || !nameMatchesTitle(b)) return "filename_not_its_title";
         var t1 = trackOf(a), t2 = trackOf(b);
         if ((t1 !== null || t2 !== null) && t1 !== t2) return "track_number_differs";
         if (editions(a) !== editions(b)) return "edition_words_differ";
@@ -136,8 +151,8 @@
         var why = check(pair);
         if (why) { tally(why, pair); continue; }
         tally("same", pair);
-        (edges[k1] = edges[k1] || {})[k2] = 1;
-        (edges[k2] = edges[k2] || {})[k1] = 1;
+        (edges[k1] = edges[k1] || {})[k2] = pair;
+        (edges[k2] = edges[k2] || {})[k1] = pair;
         if (parent[k1] === undefined) parent[k1] = k1;
         if (parent[k2] === undefined) parent[k2] = k2;
         parent[find(k2)] = find(k1);
@@ -153,7 +168,7 @@
     var groups = {};
     for (var k in parent) if (parent.hasOwnProperty(k)) (groups[find(k)] = groups[find(k)] || []).push(k);
 
-    var nGroups = 0, toMark = 0, notDirect = 0, marked = 0, failed = 0, keepers = [];
+    var nGroups = 0, notDirect = 0, marked = 0, failed = 0, keepers = [], plan = [];
     for (var g in groups) {
         if (!groups.hasOwnProperty(g)) continue;
         var members = groups[g], best = members[0];
@@ -164,11 +179,34 @@
             var m = members[j];
             if (m === best) continue;
             if (!edges[best][m]) { notDirect++; continue; }
-            toMark++;
-            if (DRY_RUN) continue;
-            results.audio.mark(items[m], true);
-            if (results.audio.ismarked(items[m])) marked++;
-            else { failed++; log("MARK FAILED: " + items[m].path); }
+            plan.push({ keep: best, dup: m, pair: edges[best][m] });
+        }
+    }
+
+    var live = items;
+    if (!DRY_RUN && plan.length) {
+        if (SHOW_ONLY_MARKED_PAIRS) {
+            results.audio.clear();
+            for (var a = 0; a < plan.length; a++) {
+                var pp = plan[a].pair;
+                results.audio.add(items[plan[a].keep].path, items[plan[a].dup].path,
+                    { tags: score(pp.tags), content: score(pp.content), precise: score(pp.precise) });
+            }
+            live = {};
+            var shown = results.audio.dups;
+            for (var b = 0; b < shown.length; b++) {
+                if (!shown[b] || !shown[b].item1 || !shown[b].item2) continue;
+                live[key(shown[b].item1.path)] = shown[b].item1;
+                live[key(shown[b].item2.path)] = shown[b].item2;
+            }
+            log("Audio Results rebuilt: " + plan.length + " pairs, each kept file next to its marked copy.");
+        }
+        for (var c = 0; c < plan.length; c++) {
+            var it = live[plan[c].dup];
+            if (!it) { failed++; log("MARK FAILED (not in grid): " + items[plan[c].dup].path); continue; }
+            results.audio.mark(it, true);
+            if (results.audio.ismarked(it)) marked++;
+            else { failed++; log("MARK FAILED: " + it.path); }
         }
     }
 
@@ -180,12 +218,14 @@
     }
     var keptMarked = 0;
     if (!DRY_RUN) {
-        for (var q = 0; q < keepers.length; q++)
-            if (results.audio.ismarked(items[keepers[q]])) { keptMarked++; log("SAFETY: kept file is marked: " + items[keepers[q]].path); }
+        for (var q = 0; q < keepers.length; q++) {
+            var kept = live[keepers[q]] || items[keepers[q]];
+            if (results.audio.ismarked(kept)) { keptMarked++; log("SAFETY: kept file is marked: " + kept.path); }
+        }
         log(keptMarked ? "SAFETY FAILURE: " + keptMarked + " kept files are marked. Do NOT move; unmark all and investigate."
                        : "Safety check passed: no kept file is marked.");
     }
     log("Groups of true duplicates: " + nGroups + "; files kept: " + nGroups +
-        "; " + (DRY_RUN ? "would mark: " + toMark : "marked and verified: " + marked + ", mark failures: " + failed) +
+        "; " + (DRY_RUN ? "would mark: " + plan.length : "marked and verified: " + marked + ", mark failures: " + failed) +
         "; left unmarked (not paired directly with the kept file): " + notDirect + ".");
 }());
