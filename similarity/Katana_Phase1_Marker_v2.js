@@ -2,8 +2,9 @@
  * Katana Phase 1 marker v2.
  * Marks the lower-quality file of each Audio Results pair that passes every
  * gate. Never writes, deletes, moves or retags a media file.
- * Run with DRY_RUN = true first: the log shows why each pair was held and
- * which file would be marked. Set DRY_RUN = false to mark.
+ * Run with DRY_RUN = true first. The log shows how many pairs each check held,
+ * with examples. REPORT lists every unique pair with its verdict and which file
+ * is (or would be) marked; filter it in Excel. Set DRY_RUN = false to mark.
  */
 (function () {
     var DRY_RUN = true;
@@ -11,6 +12,7 @@
     var MIN_DURATION_RATIO = 0.99;
     var SAME_FORMAT_ONLY = true;
     var SAMPLES_PER_REASON = 5;
+    var REPORT = "C:\\2PIC\\katana_v2_report.csv";  // folder must exist; "" for no report
     var LOSSLESS = { "flac": true, "wav": true, "alac": true, "ape": true, "wv": true,
         "wavpack": true, "aiff": true, "aif": true, "tta": true };
 
@@ -148,6 +150,10 @@
         return normalized(item1.path) > normalized(item2.path) ? item1 : item2;
     }
 
+    function csvQ(value) {
+        return '"' + asString(value).replace(/"/g, '""') + '"';
+    }
+
     function markVerified(item) {
         try { results.audio.mark(item, true); } catch (e1) { }
         if (results.audio.ismarked(item)) return true;
@@ -173,6 +179,20 @@
     var seenPairs = {};
     var seenLosers = {};
     var unique = 0, marked = 0, markFailed = 0, alreadyLoser = 0;
+    var rep = null;
+    if (REPORT) {
+        try {
+            rep = openFile(REPORT, "w");
+            rep.write("Verdict;Action;Precise;Marked;Kept;Path1;Bitrate1;Duration1;Path2;Bitrate2;Duration2\r\n");
+        } catch (e) { rep = null; log("Report not written: " + e); }
+    }
+
+    function row(verdict, action, pair, lose, keep) {
+        if (!rep) return;
+        rep.write([verdict, action, pair.precise, csvQ(lose ? lose.path : ""), csvQ(keep ? keep.path : ""),
+            csvQ(pair.item1.path), audioOf(pair.item1, "bitrate"), audioOf(pair.item1, "duration"),
+            csvQ(pair.item2.path), audioOf(pair.item2, "bitrate"), audioOf(pair.item2, "duration")].join(";") + "\r\n");
+    }
 
     function tally(reason, pair) {
         reasons[reason] = (reasons[reason] || 0) + 1;
@@ -201,25 +221,26 @@
         formats[asString(audioOf(pair.item2, "format"))] = true;
 
         var verdict = eligible(pair);
-        if (verdict !== "eligible") { tally(verdict, pair); continue; }
+        if (verdict !== "eligible") { tally(verdict, pair); row(verdict, "held", pair); continue; }
         var lowerQuality = loser(pair.item1, pair.item2);
-        if (!lowerQuality) { tally("bitrate_unknown", pair); continue; }
+        if (!lowerQuality) { tally("bitrate_unknown", pair); row("bitrate_unknown", "held", pair); continue; }
         tally("eligible", pair);
 
         var loserKey = normalized(lowerQuality.path);
-        if (seenLosers[loserKey]) { alreadyLoser++; continue; }
-        seenLosers[loserKey] = true;
         var keeper = lowerQuality === pair.item1 ? pair.item2 : pair.item1;
+        if (seenLosers[loserKey]) { alreadyLoser++; row("eligible", "already_marked", pair, lowerQuality, keeper); continue; }
+        seenLosers[loserKey] = true;
 
         if (DRY_RUN) {
-            log("WOULD MARK: " + describe(lowerQuality) + "  KEEP: " + describe(keeper));
             marked++;
+            row("eligible", "would_mark", pair, lowerQuality, keeper);
         } else if (markVerified(lowerQuality)) {
-            log("MARKED: " + describe(lowerQuality) + "  KEEP: " + describe(keeper));
             marked++;
+            row("eligible", "marked", pair, lowerQuality, keeper);
         } else {
             log("MARK FAILED: " + lowerQuality.path);
             markFailed++;
+            row("eligible", "mark_failed", pair, lowerQuality, keeper);
         }
     }
 
@@ -229,6 +250,7 @@
         log(r + ": " + reasons[r]);
         for (var s = 0; s < samples[r].length; s++) log("    e.g. " + samples[r][s]);
     }
+    if (rep) { rep.close(); log("Report: " + REPORT); }
     var formatList = [];
     for (var f in formats) if (formats.hasOwnProperty(f)) formatList.push(f === "" ? "(blank)" : f);
     log("Formats seen: " + formatList.join(", "));
