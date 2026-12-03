@@ -2,11 +2,10 @@
  * Katana Phase 1 marker v2.
  * Marks the lower-quality file of each Audio Results pair that passes every
  * gate, ready for moving out. Never writes, deletes, moves or retags a media file itself.
- * LIVE mode refuses to run if anything is already marked or the report cannot
- * be written, and afterwards checks that no kept file is marked.
- * Run with DRY_RUN = true first. The log shows how many pairs each check held,
- * with examples. REPORT lists every unique pair with its verdict and which file
- * is (or would be) marked; filter it in Excel. Set DRY_RUN = false to mark.
+ * LIVE mode refuses to run if anything is already marked, and afterwards checks
+ * that no kept file is marked.
+ * Run with DRY_RUN = true first: the log shows how many pairs each check held,
+ * with examples. Set DRY_RUN = false to mark.
  */
 (function () {
     var DRY_RUN = true;
@@ -14,7 +13,6 @@
     var MIN_DURATION_RATIO = 0.99;
     var SAME_FORMAT_ONLY = true;
     var SAMPLES_PER_REASON = 5;
-    var REPORT = "C:\\Users\\Public\\katana_v2_report.csv";  // folder must exist; required in LIVE mode
     var LOSSLESS = { "flac": true, "wav": true, "alac": true, "ape": true, "wv": true,
         "wavpack": true, "aiff": true, "aif": true, "tta": true };
 
@@ -152,10 +150,6 @@
         return normalized(item1.path) > normalized(item2.path) ? item1 : item2;
     }
 
-    function csvQ(value) {
-        return '"' + asString(value).replace(/"/g, '""') + '"';
-    }
-
     function markVerified(item) {
         try { results.audio.mark(item, true); } catch (e1) { }
         if (results.audio.ismarked(item)) return true;
@@ -201,25 +195,7 @@
     var seenPairs = {};
     var seenLosers = {};
     var unique = 0, marked = 0, markFailed = 0, alreadyLoser = 0;
-    var rep = null;
-    if (REPORT) {
-        try {
-            rep = openFile(REPORT, "w");
-            rep.write("Verdict;Action;Precise;Marked;Kept;Path1;Bitrate1;Duration1;Path2;Bitrate2;Duration2\r\n");
-        } catch (e) { rep = null; log("Report not written: " + e); }
-    }
-    if (!DRY_RUN && !rep) {
-        log("Katana v2 stopped: LIVE mode needs the report as the record of what was moved and where from. Fix REPORT.");
-        return;
-    }
     var keepers = {};
-
-    function row(verdict, action, pair, lose, keep) {
-        if (!rep) return;
-        rep.write([verdict, action, pair.precise, csvQ(lose ? lose.path : ""), csvQ(keep ? keep.path : ""),
-            csvQ(pair.item1.path), audioOf(pair.item1, "bitrate"), audioOf(pair.item1, "duration"),
-            csvQ(pair.item2.path), audioOf(pair.item2, "bitrate"), audioOf(pair.item2, "duration")].join(";") + "\r\n");
-    }
 
     function tally(reason, pair) {
         reasons[reason] = (reasons[reason] || 0) + 1;
@@ -248,27 +224,24 @@
         formats[asString(audioOf(pair.item2, "format"))] = true;
 
         var verdict = eligible(pair);
-        if (verdict !== "eligible") { tally(verdict, pair); row(verdict, "held", pair); continue; }
+        if (verdict !== "eligible") { tally(verdict, pair); continue; }
         var lowerQuality = loser(pair.item1, pair.item2);
-        if (!lowerQuality) { tally("bitrate_unknown", pair); row("bitrate_unknown", "held", pair); continue; }
+        if (!lowerQuality) { tally("bitrate_unknown", pair); continue; }
         tally("eligible", pair);
 
         var loserKey = normalized(lowerQuality.path);
         var keeper = lowerQuality === pair.item1 ? pair.item2 : pair.item1;
         keepers[normalized(keeper.path)] = keeper;
-        if (seenLosers[loserKey]) { alreadyLoser++; row("eligible", "already_marked", pair, lowerQuality, keeper); continue; }
+        if (seenLosers[loserKey]) { alreadyLoser++; continue; }
         seenLosers[loserKey] = true;
 
         if (DRY_RUN) {
             marked++;
-            row("eligible", "would_mark", pair, lowerQuality, keeper);
         } else if (markVerified(lowerQuality)) {
             marked++;
-            row("eligible", "marked", pair, lowerQuality, keeper);
         } else {
             log("MARK FAILED: " + lowerQuality.path);
             markFailed++;
-            row("eligible", "mark_failed", pair, lowerQuality, keeper);
         }
     }
 
@@ -288,7 +261,6 @@
     }
     if (keptButMarked) log("SAFETY FAILURE: " + keptButMarked + " kept files are marked. Do NOT move; unmark them first.");
     else log("Safety check passed: no kept file is marked.");
-    if (rep) { rep.close(); log("Report: " + REPORT); }
     var formatList = [];
     for (var f in formats) if (formats.hasOwnProperty(f)) formatList.push(f === "" ? "(blank)" : f);
     log("Formats seen: " + formatList.join(", "));
