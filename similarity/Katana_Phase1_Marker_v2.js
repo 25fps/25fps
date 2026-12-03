@@ -1,7 +1,7 @@
 /*
  * Katana Phase 1 marker v2.
  * Marks the lower-quality file of each Audio Results pair that passes every
- * gate, for purging. Never writes, deletes, moves or retags a media file itself.
+ * gate, ready for moving out. Never writes, deletes, moves or retags a media file itself.
  * LIVE mode refuses to run if anything is already marked or the report cannot
  * be written, and afterwards checks that no kept file is marked.
  * Run with DRY_RUN = true first. The log shows how many pairs each check held,
@@ -189,7 +189,7 @@
         }
     }
     if (preMarked > 0) {
-        log("WARNING: " + preMarked + " files are already marked (e.g. by The Net) and would be purged too.");
+        log("WARNING: " + preMarked + " files are already marked (e.g. by The Net) and would be moved too.");
         if (!DRY_RUN) {
             log("Katana v2 stopped: clear all marks first: results.audio.unmark() with no argument removes them all.");
             return;
@@ -209,7 +209,7 @@
         } catch (e) { rep = null; log("Report not written: " + e); }
     }
     if (!DRY_RUN && !rep) {
-        log("Katana v2 stopped: LIVE mode needs the report as the record of what was purged. Fix REPORT.");
+        log("Katana v2 stopped: LIVE mode needs the report as the record of what was moved and where from. Fix REPORT.");
         return;
     }
     var keepers = {};
@@ -286,7 +286,7 @@
             log("SAFETY: kept file is marked: " + keepers[kp].path);
         }
     }
-    if (keptButMarked) log("SAFETY FAILURE: " + keptButMarked + " kept files are marked. Do NOT purge; unmark them first.");
+    if (keptButMarked) log("SAFETY FAILURE: " + keptButMarked + " kept files are marked. Do NOT move; unmark them first.");
     else log("Safety check passed: no kept file is marked.");
     if (rep) { rep.close(); log("Report: " + REPORT); }
     var formatList = [];
