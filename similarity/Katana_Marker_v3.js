@@ -35,7 +35,7 @@
     }
     function fold(s) {
         s = str(s).toLowerCase();
-        if (typeof s.normalize === "function") s = s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+        if (typeof s.normalize === "function") s = s.normalize("NFD").replace(/[\u0300-\u036F]/g, "");
         return s;
     }
     function norm(s) {
